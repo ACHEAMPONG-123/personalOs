@@ -2,13 +2,14 @@ import Link from "next/link";
 import { LogoutButton } from "@/components/ui/LogoutButton";
 
 interface AppShellProps {
-  activePath: "/" | "/goals" | "/constitution" | "/domains" | "/decisions";
+  activePath: "/" | "/today" | "/goals" | "/constitution" | "/domains" | "/decisions";
   displayName: string;
   children: React.ReactNode;
 }
 
 const NAV_ITEMS: Array<{ href: AppShellProps["activePath"]; label: string }> = [
   { href: "/", label: "Overview" },
+  { href: "/today", label: "Today" },
   { href: "/goals", label: "Goals" },
   { href: "/constitution", label: "Constitution" },
   { href: "/domains", label: "Domains" },

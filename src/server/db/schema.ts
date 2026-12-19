@@ -369,3 +369,273 @@ export const taskDependencies = mysqlTable(
   },
   (table) => [uniqueIndex("uq_task_dep").on(table.taskId, table.dependsOnTaskId)],
 );
+
+/**
+ * Phase 3 Schema — Daily Execution, Timers, Closure & Versioned Scoring Engine
+ */
+
+export const scoringConfigVersions = mysqlTable(
+  "scoring_config_versions",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    versionNumber: int("version_number").notNull(),
+    isCurrent: boolean("is_current").notNull().default(false),
+    label: varchar("label", { length: 120 }).notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    notes: text("notes"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_scoring_cfg_user_ver").on(table.userId, table.versionNumber)],
+);
+
+export const pillars = mysqlTable(
+  "pillars",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    configVersionId: char("config_version_id", { length: 36 })
+      .notNull()
+      .references(() => scoringConfigVersions.id, { onDelete: "cascade" }),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    weight: decimal("weight", { precision: 12, scale: 4 }).notNull(),
+    isPracticeOnly: boolean("is_practice_only").notNull().default(false),
+    sortOrder: int("sort_order").notNull(),
+  },
+  (table) => [uniqueIndex("uq_pillars_cfg_slug").on(table.configVersionId, table.slug)],
+);
+
+export const measures = mysqlTable(
+  "measures",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    configVersionId: char("config_version_id", { length: 36 })
+      .notNull()
+      .references(() => scoringConfigVersions.id, { onDelete: "cascade" }),
+    pillarId: char("pillar_id", { length: 36 })
+      .notNull()
+      .references(() => pillars.id, { onDelete: "cascade" }),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    dailyTarget: decimal("daily_target", { precision: 12, scale: 4 }).notNull(),
+    unit: varchar("unit", { length: 32 }).notNull(),
+    weight: decimal("weight", { precision: 12, scale: 4 }).notNull(),
+    isDuration: boolean("is_duration").notNull().default(false),
+    completionCriteria: text("completion_criteria").notNull(),
+    sortOrder: int("sort_order").notNull(),
+  },
+  (table) => [uniqueIndex("uq_measures_cfg_slug").on(table.configVersionId, table.slug)],
+);
+
+export const dailyRecords = mysqlTable(
+  "daily_records",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    timezone: varchar("timezone", { length: 64 }).notNull().default("Africa/Accra"),
+    dayState: varchar("day_state", { length: 16 }).notNull().default("open"),
+    plannedFocusUnits: int("planned_focus_units").notNull().default(8),
+    fixedCommitmentMinutes: int("fixed_commitment_minutes").notNull().default(0),
+    cyclePrepareDone: boolean("cycle_prepare_done").notNull().default(false),
+    cycleBeginDone: boolean("cycle_begin_done").notNull().default(false),
+    cycleExecuteDone: boolean("cycle_execute_done").notNull().default(false),
+    cycleAccountDone: boolean("cycle_account_done").notNull().default(false),
+    cycleCloseDone: boolean("cycle_close_done").notNull().default(false),
+    finalizedAt: datetime("finalized_at", { mode: "date", fsp: 3 }),
+    lockedAfter: date("locked_after", { mode: "string" }).notNull(),
+    version: int("version").notNull().default(1),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_daily_records_user_date").on(table.userId, table.localDate),
+    index("idx_daily_records_state").on(table.userId, table.dayState, table.localDate),
+  ],
+);
+
+export const fixedCommitments = mysqlTable(
+  "fixed_commitments",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 180 }).notNull(),
+    category: varchar("category", { length: 40 }).notNull(),
+    startTime: char("start_time", { length: 5 }).notNull(),
+    endTime: char("end_time", { length: 5 }).notNull(),
+    durationMinutes: int("duration_minutes").notNull(),
+    notes: text("notes"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_fixed_commitments_day").on(table.dailyRecordId)],
+);
+
+export const activityEntries = mysqlTable(
+  "activity_entries",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    taskId: char("task_id", { length: 36 }).references(() => tasks.id, { onDelete: "set null" }),
+    scheduledBlockNumber: int("scheduled_block_number"),
+    title: varchar("title", { length: 200 }).notNull(),
+    definedOutput: varchar("defined_output", { length: 255 }).notNull(),
+    actualOutput: text("actual_output"),
+    qualityStatus: varchar("quality_status", { length: 24 }).notNull().default("pending"),
+    evidenceNote: text("evidence_note"),
+    source: varchar("source", { length: 16 }).notNull().default("manual"),
+    durationMinutes: decimal("duration_minutes", { precision: 12, scale: 4 })
+      .notNull()
+      .default("0.0000"),
+    isVoided: boolean("is_voided").notNull().default(false),
+    voidReason: text("void_reason"),
+    editReason: text("edit_reason"),
+    version: int("version").notNull().default(1),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_activity_day").on(table.dailyRecordId, table.isVoided)],
+);
+
+export const measureAttributions = mysqlTable(
+  "measure_attributions",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    activityEntryId: char("activity_entry_id", { length: 36 })
+      .notNull()
+      .references(() => activityEntries.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    measureSlug: varchar("measure_slug", { length: 64 }).notNull(),
+    amount: decimal("amount", { precision: 12, scale: 4 }).notNull(),
+    isExplicit: boolean("is_explicit").notNull().default(true),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_attr_day_measure").on(table.dailyRecordId, table.measureSlug)],
+);
+
+export const timerSessions = mysqlTable(
+  "timer_sessions",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    taskId: char("task_id", { length: 36 }).references(() => tasks.id, { onDelete: "set null" }),
+    scheduledBlockNumber: int("scheduled_block_number"),
+    title: varchar("title", { length: 200 }).notNull(),
+    definedOutput: varchar("defined_output", { length: 255 }).notNull(),
+    measureSlug: varchar("measure_slug", { length: 64 }),
+    status: varchar("status", { length: 16 }).notNull().default("running"),
+    startedAtUtc: datetime("started_at_utc", { mode: "date", fsp: 3 }).notNull(),
+    stoppedAtUtc: datetime("stopped_at_utc", { mode: "date", fsp: 3 }),
+    timezoneAtStart: varchar("timezone_at_start", { length: 64 }).notNull().default("Africa/Accra"),
+    totalSeconds: int("total_seconds"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_timer_user_status").on(table.userId, table.status)],
+);
+
+export const timeSegments = mysqlTable(
+  "time_segments",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    timerSessionId: char("timer_session_id", { length: 36 })
+      .notNull()
+      .references(() => timerSessions.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    activityEntryId: char("activity_entry_id", { length: 36 }).references(
+      () => activityEntries.id,
+      { onDelete: "set null" },
+    ),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    startUtc: datetime("start_utc", { mode: "date", fsp: 3 }).notNull(),
+    endUtc: datetime("end_utc", { mode: "date", fsp: 3 }).notNull(),
+    durationSeconds: int("duration_seconds").notNull(),
+    measureSlug: varchar("measure_slug", { length: 64 }),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_segments_user_date").on(table.userId, table.localDate, table.startUtc)],
+);
+
+export const scoreSnapshots = mysqlTable(
+  "score_snapshots",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_score_snapshot_day").on(table.dailyRecordId)],
+);
+
+export const scoreRevisions = mysqlTable(
+  "score_revisions",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    snapshotId: char("snapshot_id", { length: 36 })
+      .notNull()
+      .references(() => scoreSnapshots.id, { onDelete: "restrict" }),
+    revisionNumber: int("revision_number").notNull(),
+    isCurrent: boolean("is_current").notNull().default(false),
+    configVersionId: char("config_version_id", { length: 36 })
+      .notNull()
+      .references(() => scoringConfigVersions.id, { onDelete: "restrict" }),
+    totalScore: decimal("total_score", { precision: 12, scale: 4 }).notNull(),
+    breakdownJson: json("breakdown_json").notNull(),
+    triggerReason: varchar("trigger_reason", { length: 64 }).notNull(),
+    editReason: text("edit_reason"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_score_rev_number").on(table.snapshotId, table.revisionNumber)],
+);
+
+export const correctionNotes = mysqlTable(
+  "correction_notes",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dailyRecordId: char("daily_record_id", { length: 36 })
+      .notNull()
+      .references(() => dailyRecords.id, { onDelete: "cascade" }),
+    noteText: text("note_text").notNull(),
+    affectedMeasureSlug: varchar("affected_measure_slug", { length: 64 }),
+    claimedActualValue: decimal("claimed_actual_value", { precision: 12, scale: 4 }),
+    evidenceNote: text("evidence_note"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_correction_day").on(table.dailyRecordId, table.createdAt)],
+);

@@ -16,7 +16,9 @@ const EnvSchema = z.object({
   DB_PASSWORD: z.string().min(1),
   ALLOWED_ORIGINS: z
     .string()
-    .default("https://192.168.2.209,https://personal-os.local,https://localhost,http://127.0.0.1:3000"),
+    .default(
+      "https://192.168.2.209,https://personal-os.local,https://localhost,https://127.0.0.1,http://127.0.0.1:3000",
+    ),
   STORAGE_ROOT: z.string().min(1).default("C:\\laragon\\data\\personal-os-storage"),
   BACKUP_ROOT: z.string().min(1).default("C:\\laragon\\data\\personal-os-backups"),
   COOKIE_SECURE: z
