@@ -10,10 +10,12 @@ export const dynamic = "force-dynamic";
 const PHASE_STATUS = [
   { id: "01", title: "Local Foundation", status: "Done", detail: "Auth, HTTPS, MySQL 8.4, Design Tokens" },
   { id: "02", title: "Goals & Constitution", status: "Done", detail: "Year→Day hierarchy, Option C month-bound rules" },
-  { id: "03", title: "Daily Execution & Scoring", status: "Active", detail: "8 units, timer split, 30-page engine" },
-  { id: "04", title: "Offline PWA & Sync", status: "Queued", detail: "Dexie queue, idempotency, conflicts" },
-  { id: "05", title: "Personal Modules", status: "Queued", detail: "Bible, Reading, Academics, Business" },
-  { id: "06", title: "PDFs & Calendar Sync", status: "Queued", detail: "Local OCR/FTS, Google OAuth queue" },
+  { id: "03", title: "Daily Execution & Scoring", status: "Done", detail: "8 units, timer split, 30-page engine" },
+  { id: "04", title: "Offline PWA & Sync", status: "Done", detail: "Dexie queue, idempotency, conflicts" },
+  { id: "05", title: "Personal Modules", status: "Done", detail: "Bible, Reading, Academics, Business" },
+  { id: "06", title: "PDFs & Calendar Sync", status: "Done", detail: "Local OCR/FTS, Google OAuth queue" },
+  { id: "07", title: "Accountability, Reviews & XP", status: "Done", detail: "Heatmaps, 4 separate systems, XP/ranks" },
+  { id: "08", title: "Hardening & Recovery", status: "Done", detail: "Verified backups, exports, runbook" },
 ];
 
 export default async function HomePage() {

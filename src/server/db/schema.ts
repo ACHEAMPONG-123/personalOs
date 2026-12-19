@@ -5,6 +5,7 @@ import {
   text,
   boolean,
   int,
+  bigint,
   decimal,
   date,
   datetime,
@@ -639,3 +640,576 @@ export const correctionNotes = mysqlTable(
   },
   (table) => [index("idx_correction_day").on(table.dailyRecordId, table.createdAt)],
 );
+
+/**
+ * Phase 4 Schema — Offline Sync Operations & Conflict Resolution
+ */
+
+export const syncOperations = mysqlTable(
+  "sync_operations",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    operationId: char("operation_id", { length: 36 }).notNull(),
+    deviceId: varchar("device_id", { length: 80 }).notNull(),
+    entityType: varchar("entity_type", { length: 64 }).notNull(),
+    entityId: char("entity_id", { length: 36 }).notNull(),
+    mutationType: varchar("mutation_type", { length: 16 }).notNull(),
+    baseVersion: int("base_version"),
+    clientCreatedAtUtc: datetime("client_created_at_utc", { mode: "date", fsp: 3 }).notNull(),
+    status: varchar("status", { length: 24 }).notNull(),
+    responseJson: json("response_json"),
+    processedAt: datetime("processed_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_sync_op_user_opid").on(table.userId, table.operationId),
+    index("idx_sync_op_user_processed").on(table.userId, table.processedAt),
+  ],
+);
+
+export const syncConflicts = mysqlTable(
+  "sync_conflicts",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    operationId: char("operation_id", { length: 36 }).notNull(),
+    entityType: varchar("entity_type", { length: 64 }).notNull(),
+    entityId: char("entity_id", { length: 36 }).notNull(),
+    baseVersion: int("base_version"),
+    serverVersion: int("server_version").notNull(),
+    clientPayloadJson: json("client_payload_json").notNull(),
+    serverSnapshotJson: json("server_snapshot_json").notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("open"),
+    resolutionChoice: varchar("resolution_choice", { length: 32 }),
+    resolvedAt: datetime("resolved_at", { mode: "date", fsp: 3 }),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [index("idx_sync_conflicts_user_status").on(table.userId, table.status, table.createdAt)],
+);
+
+/**
+ * Phase 5 Schema — Personal Modules (Bible, Reading, Academics, Delivery/Content, Business/Finance)
+ */
+
+export const bibleBooks = mysqlTable("bible_books", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookName: varchar("book_name", { length: 64 }).notNull(),
+  totalChapters: int("total_chapters").notNull(),
+  weekStartDate: date("week_start_date", { mode: "string" }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("active"),
+  completedAt: datetime("completed_at", { mode: "date", fsp: 3 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const bibleStudyChapters = mysqlTable(
+  "bible_study_chapters",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bibleBookId: char("bible_book_id", { length: 36 })
+      .notNull()
+      .references(() => bibleBooks.id, { onDelete: "cascade" }),
+    chapterNumber: int("chapter_number").notNull(),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    prayerStarted: boolean("prayer_started").notNull().default(false),
+    prayerEnded: boolean("prayer_ended").notNull().default(false),
+    observations: text("observations").notNull(),
+    interpretations: text("interpretations").notNull(),
+    lessons: text("lessons").notNull(),
+    practicalApplication: text("practical_application").notNull(),
+    questions: text("questions"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_bible_chapter").on(table.bibleBookId, table.chapterNumber)],
+);
+
+export const bibleDifficultPassages = mysqlTable("bible_difficult_passages", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bibleBookId: char("bible_book_id", { length: 36 })
+    .notNull()
+    .references(() => bibleBooks.id, { onDelete: "cascade" }),
+  referenceText: varchar("reference_text", { length: 80 }).notNull(),
+  questionText: text("question_text").notNull(),
+  sourceNotes: text("source_notes"),
+  status: varchar("status", { length: 20 }).notNull().default("open"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const books = mysqlTable("books", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 200 }).notNull(),
+  author: varchar("author", { length: 160 }).notNull(),
+  format: varchar("format", { length: 20 }).notNull(),
+  totalPages: int("total_pages"),
+  totalChapters: int("total_chapters"),
+  totalAudioMinutes: int("total_audio_minutes"),
+  pagesCompleted: int("pages_completed").notNull().default(0),
+  chaptersCompleted: int("chapters_completed").notNull().default(0),
+  audioMinutesCompleted: int("audio_minutes_completed").notNull().default(0),
+  status: varchar("status", { length: 20 }).notNull().default("reading"),
+  centralIdeaReflection: text("central_idea_reflection"),
+  finalSummary: text("final_summary"),
+  ratingUsefulness: int("rating_usefulness"),
+  ratingRelevance: int("rating_relevance"),
+  ratingQuality: int("rating_quality"),
+  ratingImpact: int("rating_impact"),
+  ratingOverall: int("rating_overall"),
+  lastRevisitedAt: date("last_revisited_at", { mode: "string" }),
+  startedAt: date("started_at", { mode: "string" }).notNull(),
+  completedAt: datetime("completed_at", { mode: "date", fsp: 3 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const readingSessions = mysqlTable("reading_sessions", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: char("book_id", { length: 36 })
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  localDate: date("local_date", { mode: "string" }).notNull(),
+  pagesRead: int("pages_read").notNull().default(0),
+  durationMinutes: int("duration_minutes").notNull().default(0),
+  audioTimestampNote: varchar("audio_timestamp_note", { length: 120 }),
+  chapterNotes: text("chapter_notes"),
+  difficultConcepts: text("difficult_concepts"),
+  reflection: text("reflection"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const bookLessons = mysqlTable("book_lessons", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: char("book_id", { length: 36 })
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  lessonText: text("lesson_text").notNull(),
+  practicalAction: text("practical_action").notNull(),
+  actionApplied: boolean("action_applied").notNull().default(false),
+  lastRevisitedAt: date("last_revisited_at", { mode: "string" }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const gradingScales = mysqlTable("grading_scales", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 120 }).notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  notes: text("notes"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const gradingScaleBands = mysqlTable("grading_scale_bands", {
+  id: char("id", { length: 36 }).primaryKey(),
+  scaleId: char("scale_id", { length: 36 })
+    .notNull()
+    .references(() => gradingScales.id, { onDelete: "cascade" }),
+  letterGrade: varchar("letter_grade", { length: 8 }).notNull(),
+  minPercentage: decimal("min_percentage", { precision: 6, scale: 2 }).notNull(),
+  maxPercentage: decimal("max_percentage", { precision: 6, scale: 2 }).notNull(),
+  gradePoint: decimal("grade_point", { precision: 5, scale: 3 }).notNull(),
+  sortOrder: int("sort_order").notNull(),
+});
+
+export const academicSemesters = mysqlTable("academic_semesters", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  academicYear: varchar("academic_year", { length: 20 }).notNull(),
+  semesterName: varchar("semester_name", { length: 60 }).notNull(),
+  targetGpa: decimal("target_gpa", { precision: 4, scale: 2 }).notNull().default("3.60"),
+  isCurrent: boolean("is_current").notNull().default(false),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const courses = mysqlTable("courses", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  semesterId: char("semester_id", { length: 36 })
+    .notNull()
+    .references(() => academicSemesters.id, { onDelete: "cascade" }),
+  courseCode: varchar("course_code", { length: 24 }).notNull(),
+  title: varchar("title", { length: 160 }).notNull(),
+  creditHours: decimal("credit_hours", { precision: 5, scale: 2 }).notNull(),
+  lecturer: varchar("lecturer", { length: 120 }),
+  status: varchar("status", { length: 20 }).notNull().default("active"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const assessments = mysqlTable("assessments", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  courseId: char("course_id", { length: 36 })
+    .notNull()
+    .references(() => courses.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 160 }).notNull(),
+  category: varchar("category", { length: 32 }).notNull(),
+  weightPercent: decimal("weight_percent", { precision: 6, scale: 2 }).notNull(),
+  maxScore: decimal("max_score", { precision: 8, scale: 2 }).notNull().default("100.00"),
+  earnedScore: decimal("earned_score", { precision: 8, scale: 2 }),
+  dueDate: date("due_date", { mode: "string" }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const devProjects = mysqlTable("dev_projects", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  projectType: varchar("project_type", { length: 24 }).notNull(),
+  workClassification: varchar("work_classification", { length: 24 }).notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  localPathOrUrl: varchar("local_path_or_url", { length: 255 }),
+  status: varchar("status", { length: 24 }).notNull().default("active"),
+  completionChecklistJson: json("completion_checklist_json"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const contentDrafts = mysqlTable("content_drafts", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  sourceBookId: char("source_book_id", { length: 36 }).references(() => books.id, {
+    onDelete: "set null",
+  }),
+  sourceLessonId: char("source_lesson_id", { length: 36 }).references(() => bookLessons.id, {
+    onDelete: "set null",
+  }),
+  title: varchar("title", { length: 180 }).notNull(),
+  format: varchar("format", { length: 32 }).notNull(),
+  platform: varchar("platform", { length: 32 }).notNull().default("WhatsApp"),
+  traditionTag: varchar("tradition_tag", { length: 40 }),
+  bodyText: text("body_text").notNull(),
+  status: varchar("status", { length: 24 }).notNull().default("draft"),
+  draftedDate: date("drafted_date", { mode: "string" }).notNull(),
+  publishedAt: datetime("published_at", { mode: "date", fsp: 3 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const crmClients = mysqlTable("crm_clients", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 160 }).notNull(),
+  contactInfo: varchar("contact_info", { length: 200 }),
+  stage: varchar("stage", { length: 24 }).notNull().default("prospecting"),
+  isPayingClient: boolean("is_paying_client").notNull().default(false),
+  firstPaidAt: datetime("first_paid_at", { mode: "date", fsp: 3 }),
+  notes: text("notes"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const invoices = mysqlTable(
+  "invoices",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: char("client_id", { length: 36 })
+      .notNull()
+      .references(() => crmClients.id, { onDelete: "restrict" }),
+    invoiceNumber: varchar("invoice_number", { length: 40 }).notNull(),
+    title: varchar("title", { length: 180 }).notNull(),
+    currency: char("currency", { length: 3 }).notNull(),
+    amountOriginal: decimal("amount_original", { precision: 14, scale: 2 }).notNull(),
+    fxRateToUsd: decimal("fx_rate_to_usd", { precision: 12, scale: 6 }).notNull(),
+    fxDate: date("fx_date", { mode: "string" }).notNull(),
+    fxSource: varchar("fx_source", { length: 80 }).notNull(),
+    amountUsd: decimal("amount_usd", { precision: 14, scale: 2 }).notNull(),
+    status: varchar("status", { length: 20 }).notNull().default("sent"),
+    issuedDate: date("issued_date", { mode: "string" }).notNull(),
+    dueDate: date("due_date", { mode: "string" }),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_invoice_num").on(table.userId, table.invoiceNumber)],
+);
+
+export const financeTransactions = mysqlTable("finance_transactions", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  clientId: char("client_id", { length: 36 }).references(() => crmClients.id, {
+    onDelete: "set null",
+  }),
+  invoiceId: char("invoice_id", { length: 36 }).references(() => invoices.id, {
+    onDelete: "set null",
+  }),
+  entryType: varchar("entry_type", { length: 24 }).notNull(),
+  scope: varchar("scope", { length: 16 }).notNull(),
+  category: varchar("category", { length: 64 }).notNull(),
+  description: varchar("description", { length: 255 }).notNull(),
+  currency: char("currency", { length: 3 }).notNull(),
+  amountOriginal: decimal("amount_original", { precision: 14, scale: 2 }).notNull(),
+  fxRateToUsd: decimal("fx_rate_to_usd", { precision: 12, scale: 6 }).notNull(),
+  fxDate: date("fx_date", { mode: "string" }).notNull(),
+  fxSource: varchar("fx_source", { length: 80 }).notNull(),
+  amountUsd: decimal("amount_usd", { precision: 14, scale: 2 }).notNull(),
+  transactionDate: date("transaction_date", { mode: "string" }).notNull(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+/**
+ * Phase 6 Schema — Local PDF Library & Google Calendar Offline Queue
+ */
+
+export const documents = mysqlTable("documents", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 200 }).notNull(),
+  author: varchar("author", { length: 160 }),
+  sourceLabel: varchar("source_label", { length: 160 }),
+  category: varchar("category", { length: 64 }).notNull(),
+  tagsJson: json("tags_json"),
+  notes: text("notes"),
+  originalFilename: varchar("original_filename", { length: 255 }).notNull(),
+  storedFilename: varchar("stored_filename", { length: 64 }).notNull(),
+  fileSizeBytes: bigint("file_size_bytes", { mode: "number" }).notNull(),
+  sha256Hash: char("sha256_hash", { length: 64 }).notNull(),
+  pageCount: int("page_count").notNull().default(0),
+  extractionStatus: varchar("extraction_status", { length: 24 }).notNull().default("pending"),
+  ocrStatus: varchar("ocr_status", { length: 24 }).notNull().default("not_needed"),
+  isScannedPdf: boolean("is_scanned_pdf").notNull().default(false),
+  linkedEntityType: varchar("linked_entity_type", { length: 40 }),
+  linkedEntityId: char("linked_entity_id", { length: 36 }),
+  uploadedAt: datetime("uploaded_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const documentPages = mysqlTable(
+  "document_pages",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    documentId: char("document_id", { length: 36 })
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    pageNumber: int("page_number").notNull(),
+    extractionSource: varchar("extraction_source", { length: 16 }).notNull().default("text"),
+    needsOcr: boolean("needs_ocr").notNull().default(false),
+    isUncertain: boolean("is_uncertain").notNull().default(false),
+    textContent: text("text_content").notNull(),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_doc_page").on(table.documentId, table.pageNumber)],
+);
+
+export const googleCalendarConnections = mysqlTable(
+  "google_calendar_connections",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    googleEmail: varchar("google_email", { length: 191 }),
+    dedicatedCalendarId: varchar("dedicated_calendar_id", { length: 191 }),
+    primarySyncToken: varchar("primary_sync_token", { length: 255 }),
+    dedicatedSyncToken: varchar("dedicated_sync_token", { length: 255 }),
+    encryptedTokensBlob: text("encrypted_tokens_blob").notNull(),
+    scopeGranted: text("scope_granted").notNull(),
+    lastSyncAt: datetime("last_sync_at", { mode: "date", fsp: 3 }),
+    lastError: text("last_error"),
+    status: varchar("status", { length: 24 }).notNull().default("connected"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_gcal_conn_user").on(table.userId)],
+);
+
+export const calendarEvents = mysqlTable(
+  "calendar_events",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ownership: varchar("ownership", { length: 24 }).notNull().default("personal_os"),
+    googleCalendarId: varchar("google_calendar_id", { length: 191 }),
+    googleEventId: varchar("google_event_id", { length: 191 }),
+    icalUid: varchar("ical_uid", { length: 191 }).notNull(),
+    remoteEtag: varchar("remote_etag", { length: 120 }),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    startUtc: datetime("start_utc", { mode: "date", fsp: 3 }).notNull(),
+    endUtc: datetime("end_utc", { mode: "date", fsp: 3 }).notNull(),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    syncState: varchar("sync_state", { length: 24 }).notNull().default("pending"),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    conflictRemoteJson: json("conflict_remote_json"),
+    version: int("version").notNull().default(1),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_cal_ical_uid").on(table.userId, table.icalUid)],
+);
+
+export const calendarSyncQueue = mysqlTable(
+  "calendar_sync_queue",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    calendarEventId: char("calendar_event_id", { length: 36 })
+      .notNull()
+      .references(() => calendarEvents.id, { onDelete: "cascade" }),
+    operationId: char("operation_id", { length: 36 }).notNull(),
+    actionType: varchar("action_type", { length: 16 }).notNull(),
+    payloadJson: json("payload_json").notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("pending"),
+    attempts: int("attempts").notNull().default(0),
+    nextRetryAt: datetime("next_retry_at", { mode: "date", fsp: 3 }),
+    lastError: text("last_error"),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_cal_queue_op").on(table.userId, table.operationId)],
+);
+
+/**
+ * Phase 7 & 8 Schema — Accountability, Reviews, XP Ledger, Separate Measurements & Backups
+ */
+
+export const missedCommitments = mysqlTable("missed_commitments", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  localDate: date("local_date", { mode: "string" }).notNull(),
+  plannedDescription: varchar("planned_description", { length: 255 }).notNull(),
+  actualDescription: varchar("actual_description", { length: 255 }).notNull(),
+  reasonCategory: varchar("reason_category", { length: 40 }).notNull(),
+  writtenExplanation: text("written_explanation").notNull(),
+  underlyingCause: text("underlying_cause").notNull(),
+  isAvoidable: boolean("is_avoidable").notNull().default(true),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const correctiveActions = mysqlTable("corrective_actions", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  missedCommitmentId: char("missed_commitment_id", { length: 36 }).references(
+    () => missedCommitments.id,
+    { onDelete: "set null" },
+  ),
+  patternKey: varchar("pattern_key", { length: 64 }),
+  actionText: text("action_text").notNull(),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  successEvidence: varchar("success_evidence", { length: 255 }).notNull(),
+  reviewDate: date("review_date", { mode: "string" }).notNull(),
+  status: varchar("status", { length: 24 }).notNull().default("open"),
+  recurrenceCount: int("recurrence_count").notNull().default(1),
+  completedAt: datetime("completed_at", { mode: "date", fsp: 3 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const distractionLogs = mysqlTable("distraction_logs", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  localDate: date("local_date", { mode: "string" }).notNull(),
+  triggerSource: varchar("trigger_source", { length: 80 }).notNull(),
+  durationMinutes: int("duration_minutes").notNull().default(0),
+  contextNote: text("context_note"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const reviews = mysqlTable(
+  "reviews",
+  {
+    id: char("id", { length: 36 }).primaryKey(),
+    userId: char("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodType: varchar("period_type", { length: 16 }).notNull(),
+    periodKey: varchar("period_key", { length: 24 }).notNull(),
+    answersJson: json("answers_json").notNull(),
+    summaryNote: text("summary_note"),
+    completedAt: datetime("completed_at", { mode: "date", fsp: 3 }).notNull(),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+    updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+  },
+  (table) => [uniqueIndex("uq_reviews_user_period").on(table.userId, table.periodType, table.periodKey)],
+);
+
+export const xpLedger = mysqlTable("xp_ledger", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  localDate: date("local_date", { mode: "string" }).notNull(),
+  deltaXp: int("delta_xp").notNull(),
+  sourceType: varchar("source_type", { length: 40 }).notNull(),
+  sourceId: char("source_id", { length: 36 }),
+  note: varchar("note", { length: 255 }).notNull(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const separateMeasurements = mysqlTable("separate_measurements", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  localDate: date("local_date", { mode: "string" }).notNull(),
+  systemType: varchar("system_type", { length: 24 }).notNull(),
+  metricLabel: varchar("metric_label", { length: 120 }).notNull(),
+  metricValue: varchar("metric_value", { length: 120 }).notNull(),
+  notes: text("notes"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});
+
+export const backupRuns = mysqlTable("backup_runs", {
+  id: char("id", { length: 36 }).primaryKey(),
+  userId: char("user_id", { length: 36 }).references(() => users.id, { onDelete: "set null" }),
+  backupTier: varchar("backup_tier", { length: 16 }).notNull(),
+  bundlePath: varchar("bundle_path", { length: 255 }).notNull(),
+  manifestSha256: char("manifest_sha256", { length: 64 }).notNull(),
+  totalBytes: bigint("total_bytes", { mode: "number" }).notNull(),
+  externalCopyStatus: varchar("external_copy_status", { length: 24 }).notNull().default("not_attached"),
+  restoreVerifiedAt: datetime("restore_verified_at", { mode: "date", fsp: 3 }),
+  status: varchar("status", { length: 24 }).notNull().default("succeeded"),
+  errorMessage: text("error_message"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+});

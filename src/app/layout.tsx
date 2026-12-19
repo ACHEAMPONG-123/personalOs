@@ -4,6 +4,12 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Personal OS",
   description: "Private, locally hosted operating system for execution, measurement and growth.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Personal OS",
+  },
 };
 
 export const viewport: Viewport = {

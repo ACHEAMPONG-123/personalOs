@@ -18,17 +18,21 @@
     "db:setup-test": "tsx src/scripts/setup-test-db.ts",
     "auth:seed": "tsx src/scripts/seed-owner.ts",
     "auth:reset-password": "tsx src/scripts/reset-password.ts",
-    "jobs:catchup": "tsx src/scripts/finalize-catchup.ts"
+    "jobs:catchup": "tsx src/scripts/finalize-catchup.ts",
+    "backup:run": "tsx src/scripts/backup-local.ts",
+    "backup:verify": "tsx src/scripts/verify-restore.ts"
   },
   "dependencies": {
     "date-fns": "^4.1.0",
     "date-fns-tz": "^3.2.0",
     "decimal.js": "^10.5.0",
+    "dexie": "^4.4.7",
     "dotenv": "^16.5.0",
     "drizzle-orm": "^0.41.0",
     "lucide-react": "^0.511.0",
     "mysql2": "^3.14.1",
     "next": "16.5.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "zod": "^3.25.0"
