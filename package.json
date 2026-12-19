@@ -1,0 +1,50 @@
+{
+  "name": "personal-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private, single-user, locally hosted Personal Operating System",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3000",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests next.config.ts vitest.config.ts drizzle.config.ts eslint.config.mjs && npm run lint:sql",
+    "lint:sql": "tsx src/scripts/check-sql-safety.ts",
+    "lint:secrets": "tsx src/scripts/check-client-secrets.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/scripts/run-migrations.ts",
+    "db:setup-test": "tsx src/scripts/setup-test-db.ts",
+    "auth:seed": "tsx src/scripts/seed-owner.ts",
+    "auth:reset-password": "tsx src/scripts/reset-password.ts"
+  },
+  "dependencies": {
+    "date-fns": "^4.1.0",
+    "date-fns-tz": "^3.2.0",
+    "decimal.js": "^10.5.0",
+    "dotenv": "^16.5.0",
+    "drizzle-orm": "^0.41.0",
+    "lucide-react": "^0.511.0",
+    "mysql2": "^3.14.1",
+    "next": "16.5.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.7",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "drizzle-kit": "^0.30.6",
+    "eslint": "^9.25.0",
+    "eslint-config-next": "16.5.1",
+    "fast-check": "^4.1.1",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^4.1.7",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
